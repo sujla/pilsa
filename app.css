@@ -140,11 +140,14 @@ a { color: var(--accent); text-decoration: none; }
 .vrow.past { opacity: .9; }
 .vrow.next { color: var(--guide); }
 .vrow.next .n { color: var(--guide); }
-.sticky { position: sticky; top: 0; z-index: 3; background: #fff; padding: 64px 0 56px; margin-bottom: -24px; }
-.sticky .vrow p { font-size: calc(var(--type-size) * 0.94); font-weight: 500; line-height: 1.45; }
-.sticky .vrow .n { line-height: calc(var(--type-size) * 0.94 * 1.45); }
-.sticky .star { flex-shrink: 0; margin-top: 3px; width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-3); display: grid; place-items: center; }
-.sticky .star.on { color: #C18A1E; }
+.vrow.past.missing p { color: var(--guide); }
+/* 위쪽 고정 영역: 지금 쓸 한 절만 진하게. 스크롤되지 않음 */
+.tguide { flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 800px) minmax(0, 1fr); column-gap: 24px; padding: 40px 32px 28px; background: #fff; border-bottom: 1px solid var(--line-soft); max-height: 45vh; overflow-y: auto; }
+.tguide .vrow { grid-column: 2; }
+.tguide .vrow p { font-size: calc(var(--type-size) * 0.94); font-weight: 500; line-height: 1.45; }
+.tguide .vrow .n { line-height: calc(var(--type-size) * 0.94 * 1.45); }
+.tguide .star { flex-shrink: 0; margin-top: 3px; width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-3); display: grid; place-items: center; }
+.tguide .star.on { color: #C18A1E; }
 .cur p .ok { color: var(--ink); }
 .cur p .bad { color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
 .cur p .badsp { display: inline-block; min-width: .35em; border-bottom: 2px solid var(--red); }
@@ -246,6 +249,7 @@ kbd { font-family: var(--sans); font-size: 12px; padding: 2px 6px; border-radius
   .mem-list { width: 340px; }
   .set-grid { grid-template-columns: 1fr; }
   .tscroll { grid-template-columns: 0 minmax(0, 1fr) 0; padding: 0 28px; column-gap: 0; }
+  .tguide { grid-template-columns: 0 minmax(0, 1fr) 0; padding: 32px 28px 24px; column-gap: 0; }
 }
 @media (max-width: 700px) {
   .home-grid { grid-template-columns: 1fr; }

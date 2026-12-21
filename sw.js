@@ -26,7 +26,11 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   // 성경 본문: 캐시 우선
   if (url.pathname.endsWith('bible-krv.json')) {
-    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { caches.open(VERSION).then((c) => c.put(req, res.clone())); return res; })));
+    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      // 페이지가 본문을 읽기 전에 복사본을 먼저 떠 둬야 함
+      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
+      return res;
+    })));
     return;
   }
   // 앱 파일: 온라인이면 새 버전, 오프라인이면 보관본

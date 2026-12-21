@@ -272,7 +272,7 @@ function ringSvg(r, pct) {
 }
 function renderBooks(b) {
   if (!(b >= 0 && b < 66)) b = 0;
-  if (booksTest === null) booksTest = b < 39 ? 'o' : 'n';
+  booksTest = book(b).t; // 보고 있는 책에 맞춰 구약/신약 목록을 맞춤
   const bk = book(b);
   const list = BIBLE.books.map((x, i) => ({ x, i })).filter((o) => o.x.t === booksTest);
   let done = 0, prog = 0, progCh = 0;
@@ -375,15 +375,16 @@ async function renderType(b, c) {
         <button class="icon-btn aa" id="aaBtn" data-act="aa" aria-label="글꼴과 보기 설정">Aa</button>
       </div>
     </header>
-    <main class="tscroll" id="tscroll"><div class="tcol" id="tcol"></div></main>
+    <section class="tguide" id="tguide" aria-label="지금 쓸 절"></section>
+    <main class="tscroll" id="tscroll" aria-label="내가 쓴 필사"><div class="tcol" id="tcol"></div></main>
     <div class="tfade"></div>
     <button class="tap-hint" id="tapHint" data-act="focus" hidden>화면을 탭하면 이어서 쓸 수 있어요</button>
     <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="필사 입력"></textarea>
     <div id="popHost"></div>
   </div>`;
-  drawType(true);
   const ime = $('#ime');
-  ime.value = st.d || '';
+  ime.value = st.d || ''; // 쓰던 글자를 먼저 넣고 그려야 화면에 바로 보임
+  drawType(true);
   const onInput = () => {
     let val = ime.value;
     if (val.includes('\n')) { val = val.replace(/\n/g, ''); ime.value = val; T.st.d = val; save(); return submitVerse(); }
@@ -419,6 +420,7 @@ async function renderType(b, c) {
   document.addEventListener('keydown', docKey);
   const tap = (e) => { if (!e.target.closest('button,a,.pop')) focusIme(); };
   $('#tscroll').addEventListener('click', tap);
+  $('#tguide').addEventListener('click', tap);
   const unbind = bindClicks(app(), {
     memo: () => openMemo(), aa: () => openAa(), star: () => toggleMem(), focus: () => focusIme()
   });
@@ -429,17 +431,19 @@ async function renderType(b, c) {
 function focusIme() { const ime = $('#ime'); if (ime) { ime.focus({ preventScroll: true }); } }
 function drawType(instant) {
   const { b, c, st, past } = T;
-  const n = nVerses(b, c);
+  // 위쪽 고정 영역: 지금 쓸 절 하나만
+  const memOn = S.mem.some((m) => m.k === `${b}:${c}:${st.v}`);
+  const guide = $('#tguide');
+  guide.innerHTML = `<div class="vrow"><span class="n">${st.v}</span><p>${esc(verseText(b, c, st.v))}</p>
+    <button class="star ${memOn ? 'on' : ''}" data-act="star" aria-pressed="${memOn}" aria-label="이 절을 암송 구절에 ${memOn ? '추가됨' : '추가'} (⌘D)">${icons.star(memOn)}</button></div>`;
+  guide.scrollTop = 0;
+  // 스크롤 영역: 이번 회차에 내가 쓴 절(지난 날 쓴 것 포함) + 지금 쓰는 줄
   let html = '';
   for (let v = 1; v < st.v; v++) {
-    const t = past[v] ? past[v].t : verseText(b, c, v);
-    html += `<div class="vrow past"><span class="n">${v}</span><p>${esc(t)}</p></div>`;
+    const e = past[v];
+    html += `<div class="vrow past${e ? '' : ' missing'}"><span class="n">${v}</span><p>${esc(e ? e.t : verseText(b, c, v))}</p></div>`;
   }
-  const memOn = S.mem.some((m) => m.k === `${b}:${c}:${st.v}`);
-  html += `<div class="sticky" id="sticky"><div class="vrow"><span class="n">${st.v}</span><p>${esc(verseText(b, c, st.v))}</p>
-    <button class="star ${memOn ? 'on' : ''}" data-act="star" aria-pressed="${memOn}" aria-label="이 절을 암송 구절에 ${memOn ? '추가됨' : '추가'} (⌘D)">${icons.star(memOn)}</button></div></div>`;
   html += `<div class="vrow cur" id="cur"><span class="n">${st.v}</span><p id="curp"></p></div>`;
-  for (let v = st.v + 1; v <= n; v++) html += `<div class="vrow next"><span class="n">${v}</span><p>${esc(verseText(b, c, v))}</p></div>`;
   $('#tcol').innerHTML = html;
   const memoBtn = $('#memoBtn');
   const hasMemo = !!S.memos[`${b}:${c}:${st.v}`];
@@ -455,10 +459,10 @@ function drawCur() {
   $('#curp').innerHTML = html;
 }
 function snapToCurrent(behavior, force) {
-  const sc = $('#tscroll'), stk = $('#sticky'), cur = $('#cur');
-  if (!sc || !stk || !cur) return;
-  // 현재 절이 고정 헤더(진한 줄) 바로 아래 오도록: 지난 절은 위로 밀려 보이지 않음
-  const top = Math.max(0, cur.offsetTop - stk.offsetHeight);
+  const sc = $('#tscroll'), cur = $('#cur');
+  if (!sc || !cur) return;
+  // 지금 쓰는 줄을 스크롤 영역 위쪽 30% 지점에 두고, 그 위로 내가 쓴 지난 절이 보이게 함
+  const top = Math.max(0, cur.offsetTop - Math.round(sc.clientHeight * 0.3));
   if (force || Math.abs(sc.scrollTop - top) > 6) sc.scrollTo({ top, behavior: behavior || 'smooth' });
 }
 let autoTimer = null;
@@ -512,7 +516,7 @@ function toggleMem() {
   if (i >= 0) { S.mem.splice(i, 1); toast('암송 구절에서 뺐어요'); }
   else { S.mem.unshift({ k, at: Date.now(), st: 'learning', stage: 0, n: 0, last: null }); toast(`암송 구절에 추가했어요 · ${refName(k)}`); }
   save();
-  const on = i < 0; const btn = $('.sticky .star');
+  const on = i < 0; const btn = $('#tguide .star');
   btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on); btn.innerHTML = icons.star(on);
 }
 function closePop() {
@@ -802,14 +806,19 @@ async function exportBackup() {
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const name = `pilsa-backup-${dayKey().replace(/-/g, '')}.json`;
   const file = new File([blob], name, { type: 'application/json' });
-  S.lastBackup = Date.now(); save(true);
+  // 실제로 저장했을 때만 '마지막 백업'을 기록 (공유 창을 취소하면 기록하지 않음)
+  const done = () => {
+    S.lastBackup = Date.now(); save(true);
+    toast('백업 파일을 만들었어요');
+    if ((location.hash || '').startsWith('#/settings')) renderSettings();
+  };
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); toast('백업 파일을 만들었어요'); renderSettings(); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: name }); return done(); } catch (e) { if (e && e.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  toast('백업 파일을 만들었어요'); renderSettings();
+  done();
 }
 async function importBackup(f) {
   let data;
