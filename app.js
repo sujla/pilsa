@@ -358,31 +358,72 @@ function blockEmoji(el) {
   // beforeinput으로 막지 못한 경우(붙여넣기 등)에는 들어온 뒤에 지움
   el.addEventListener('input', () => { if (EMOJI.test(el.value)) el.value = stripEmoji(el.value); });
 }
-// 마지막 글자는 아직 쓰는 중으로 보고 오타로 표시하지 않음. 다음 글자로 넘어가면 판정.
-// (iPad에서는 한글 조합 이벤트가 빠질 수 있어 조합 상태에 기대지 않음)
-// judgeAll: Return을 눌렀는데 틀린 곳이 있을 때처럼, 마지막 글자까지 모두 판정
-function compareRender(draft, target, judgeAll) {
-  const strict = S.settings.strictSpace;
-  let i = 0, j = 0, html = '', wrong = 0;
-  while (i < draft.length) {
-    const dc = draft[i], tc = target[j];
-    const isLast = !judgeAll && i === draft.length - 1;
-    if (j < target.length && dc === tc) { html += `<span class="ok">${esc(dc)}</span>`; i++; j++; continue; }
-    if (!strict) {
-      if (j < target.length && LOOSE.test(tc) && !LOOSE.test(dc)) { html += `<span class="skip">${esc(tc)}</span>`; j++; continue; }
-      if (LOOSE.test(dc) && (j >= target.length || !LOOSE.test(tc))) { html += `<span class="neu">${esc(dc)}</span>`; i++; continue; }
-      if (LOOSE.test(dc) && LOOSE.test(tc)) { html += `<span class="neu">${esc(dc)}</span>`; i++; j++; continue; }
-    }
-    if (isLast) { html += `<span class="comp">${esc(dc)}</span>`; i++; j++; continue; }
-    wrong++;
-    html += dc === ' ' ? '<span class="badsp">&#160;</span>' : `<span class="bad">${esc(dc)}</span>`;
-    i++; j++;
+// 앞으로 8글자가 몇 개나 맞는지 (d는 쓴 글, t는 본문)
+function ahead(d, i, end, t, j, strict) {
+  let n = 0, hit = 0;
+  while (n < 8 && i < end && j < t.length) {
+    if (!strict && LOOSE.test(d[i])) { i++; continue; }
+    if (!strict && LOOSE.test(t[j])) { j++; continue; }
+    if (d[i] === t[j]) hit++;
+    i++; j++; n++;
   }
-  html += '<span class="caret"></span>';
+  return hit;
+}
+// 글자를 빠뜨리거나 더 써서 뒤가 통째로 밀렸을 때 다시 맞물리는 자리를 찾음.
+// 양수 k: 본문 k글자가 빠짐, 음수: 쓴 글자가 군더더기, 'back' k: 커서 앞에서 본문을 k글자 더 셈
+function resync(d, i, end, t, j, strict, atCaret, pending) {
+  const base = ahead(d, i, end, t, j, strict);
+  const left = Math.min(8, (strict ? d.slice(i, end) : d.slice(i, end).replace(LOOSE_G, '')).length);
+  let best = { k: 0, back: 0 }, top = base;
+  const see = (hit, r) => { if (hit > top && (hit >= base + 2 || (atCaret && hit === left))) { top = hit; best = r; } };
+  const max = atCaret ? t.length - j : 12;
+  for (let k = 1; k <= max; k++) {
+    if (!pending) see(ahead(d, i, end, t, j + k, strict), { k, back: 0 });
+    if (atCaret && k <= 3 && j - k >= 0) see(ahead(d, i, end, t, j - k, strict), { k: 0, back: k });
+    if (k <= 12) see(ahead(d, i + k, end, t, j, strict), { k: -k, back: 0 });
+  }
+  return best;
+}
+// 쓴 글을 본문과 비교해 그림. 커서 바로 앞 글자는 아직 쓰는 중으로 보고 오타로 표시하지 않음.
+// (iPad에서는 한글 조합 이벤트가 빠질 수 있어 조합 상태에 기대지 않음)
+// caret: 커서 위치(없으면 맨 끝, -1이면 커서 없음) / from: 선택 시작 / judgeAll: 쓰는 중인 글자까지 모두 판정
+// sync: false면 빠진 글자를 찾아 보여주지 않음 (가리고 쓰는 암송용)
+function compareRender(draft, target, { caret = draft.length, from = caret, judgeAll = false, sync = true } = {}) {
+  const strict = S.settings.strictSpace, n = draft.length;
+  const pend = judgeAll ? -1 : (caret < 0 ? n : caret) - 1;
+  let i = 0, j = 0, html = '', wrong = 0, mark = '', run = '', runCls = '';
+  const flush = () => { if (run) html += `<span class="${runCls}">${run}</span>`; run = ''; };
+  const put = (cls, ch, at) => {
+    const c = ch === ' ' && cls === 'badsp' ? '&#160;' : esc(ch);
+    if (caret < 0) { if (cls !== runCls) { flush(); runCls = cls; } run += c; return; } // 커서 없는 줄은 묶어서 가볍게
+    html += `<span class="${cls}${mark}${at >= from && at < caret ? ' sel' : ''}"${at === undefined ? '' : ` data-i="${at}"`}>${c}</span>`;
+    mark = '';
+  };
+  // 글 중간의 커서는 바로 뒤 글자의 왼쪽에 그림(at). 따로 요소를 넣으면 줄이 바뀌는 자리에서 윗줄 끝에 남음
+  let marked = false;
+  while (i < n) {
+    if (i === caret && !marked) { mark = ' at'; marked = true; }
+    const dc = draft[i], tc = target[j];
+    if (j < target.length && dc === tc) { put('ok', dc, i); i++; j++; continue; }
+    if (!strict) {
+      if (j < target.length && LOOSE.test(tc) && !LOOSE.test(dc)) { put('skip', tc); j++; continue; }
+      if (LOOSE.test(dc) && (j >= target.length || !LOOSE.test(tc))) { put('neu', dc, i); i++; continue; }
+      if (LOOSE.test(dc) && LOOSE.test(tc)) { put('neu', dc, i); i++; j++; continue; }
+    }
+    const r = sync ? resync(draft, i, i < caret ? caret : n, target, j, strict, i === caret, i === pend) : { k: 0, back: 0 };
+    if (r.back) { j -= r.back; continue; }
+    if (r.k > 0) { if (i !== caret) wrong++; put(i === caret ? 'hole' : 'miss', target.slice(j, j + r.k)); j += r.k; continue; }
+    if (i === pend) put('comp', dc, i);
+    else { wrong++; put(dc === ' ' ? 'badsp' : 'bad', dc, i); }
+    i++; if (r.k === 0) j++;
+  }
+  flush();
+  if (caret === n) html += '<span class="caret"></span>';
   if (j < target.length) html += `<span class="rest">${esc(target.slice(j))}</span>`;
   return { html, wrong };
 }
-let T = null; // 필사 화면 상태
+// 필사 화면 상태. st.v는 앞으로 써 나갈 절, T.v는 지금 커서가 있는 절(지난 절을 고칠 때는 st.v보다 작음)
+let T = null;
 async function renderType(b, c) {
   if (!(b >= 0 && b < 66) || !(c >= 1 && c <= book(b).ch.length)) return go('#/books');
   const key = `${b}:${c}`;
@@ -390,7 +431,7 @@ async function renderType(b, c) {
   if (st.v > nVerses(b, c)) st.v = nVerses(b, c);
   S.last = { b, c }; save();
   const past = await entriesFor(b, c, st.r + 1);
-  T = { b, c, key, st, past, composing: false, judgeAll: false, pop: null };
+  T = { b, c, key, st, past, v: st.v, composing: false, judgeAll: false, dirty: false, goalX: null, pop: null };
   applyTypeVars();
   app().innerHTML = `
   <div class="type">
@@ -406,7 +447,7 @@ async function renderType(b, c) {
     <main class="tscroll" id="tscroll" aria-label="내가 쓴 필사"><div class="tcol" id="tcol"></div></main>
     <div class="tfade"></div>
     <button class="tap-hint" id="tapHint" data-act="focus" hidden>화면을 탭하면 이어서 쓸 수 있어요</button>
-    <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="필사 입력"></textarea>
+    <textarea id="ime" wrap="off" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="필사 입력"></textarea>
     <div id="popHost"></div>
   </div>`;
   const ime = $('#ime');
@@ -414,9 +455,9 @@ async function renderType(b, c) {
   ime.value = stripEmoji(st.d || ''); // 쓰던 글자를 먼저 넣고 그려야 화면에 바로 보임
   drawType(true);
   const onInput = () => {
-    let val = ime.value; T.judgeAll = false;
-    if (val.includes('\n')) { val = val.replace(/\n/g, ''); ime.value = val; T.st.d = val; save(); return submitVerse(); }
-    T.st.d = val; S.started = S.started || Date.now(); save();
+    let val = ime.value; T.judgeAll = false; T.goalX = null;
+    if (val.includes('\n')) { val = val.replace(/\n/g, ''); ime.value = val; setDraft(val); return submitVerse(); }
+    S.started = S.started || Date.now(); setDraft(val);
     drawCur(); snapToCurrent();
     maybeAuto();
   };
@@ -426,6 +467,7 @@ async function renderType(b, c) {
     if (mod && (e.key === 'd' || e.key === 'D' || e.key === 'ㅇ')) { e.preventDefault(); toggleMem(); return; }
     if (mod && (e.key === 'm' || e.key === 'M' || e.key === 'ㅡ')) { e.preventDefault(); openMemo(); return; }
     if (e.key === 'Escape') { e.preventDefault(); ime.blur(); return; }
+    if (!mod && !e.altKey && navKey(e)) { e.preventDefault(); return; }
     if (e.key === 'Enter') {
       if (e.isComposing || e.keyCode === 229) return; // 조합 중 Enter는 input에서 처리
       e.preventDefault(); submitVerse();
@@ -446,7 +488,16 @@ async function renderType(b, c) {
     if (e.key.length === 1 || e.key === 'Enter') { ime.focus(); }
   };
   document.addEventListener('keydown', docKey);
-  const tap = (e) => { if (!e.target.closest('button,a,.pop')) focusIme(); };
+  // ⌘←, 길게 눌러 선택 등 브라우저가 커서를 옮긴 경우에도 커서를 다시 그림
+  const onSel = () => { if (T && document.activeElement === ime && (ime.selectionEnd !== T.pos || ime.selectionStart !== T.from)) drawCur(); };
+  document.addEventListener('selectionchange', onSel);
+  const tap = (e) => {
+    if (e.target.closest('button,a,.pop')) return;
+    const row = e.target.closest('#tcol .vrow'), p = row && $('p', row), v = row ? +row.dataset.v : 0;
+    if (!p || v > T.st.v) return focusIme();
+    if (e.target.closest('.rest')) return moveTo(v, 'end');
+    moveTo(v, { x: e.clientX, line: lineOf(e.clientY, p) });
+  };
   $('#tscroll').addEventListener('click', tap);
   $('#tguide').addEventListener('click', tap);
   const unbind = bindClicks(app(), {
@@ -454,38 +505,124 @@ async function renderType(b, c) {
   });
   focusIme();
   setTimeout(() => { const h = $('#tapHint'); if (T && h && document.activeElement !== ime) h.hidden = false; }, 400);
-  cleanup = () => { document.removeEventListener('keydown', docKey); unbind(); T = null; };
+  cleanup = () => { document.removeEventListener('keydown', docKey); document.removeEventListener('selectionchange', onSel); unbind(); T = null; };
 }
 function focusIme() { const ime = $('#ime'); if (ime) { ime.focus({ preventScroll: true }); } }
+const draftOf = (v) => (v === T.st.v ? T.st.d || '' : T.past[v] ? T.past[v].t : '');
+function setDraft(val) {
+  if (val === draftOf(T.v)) return;
+  T.dirty = true;
+  if (T.v === T.st.v) { T.st.d = val; save(); return; }
+  // 지난 절을 고치는 중: 쓴 날짜와 절 수는 그대로 두고 내용만 바꿈
+  const old = T.past[T.v];
+  const entry = T.past[T.v] = { t: val, at: old ? old.at : Date.now() };
+  entryPut(`${T.b}:${T.c}:${T.st.r + 1}:${T.v}`, entry).catch(() => toast('저장하지 못했어요'));
+}
+/* ---- 커서 옮기기 ---- */
+const lineOf = (y, p) => Math.max(0, Math.floor((y - p.getBoundingClientRect().top) / (S.settings.size * S.settings.lh)));
+// 지금 쓰는 줄에서 글자 사이사이의 화면 위치. 줄이 바뀌는 자리는 커서가 그려지는 아랫줄 것만 씀
+const caretRect = () => $('#curp .caret, #curp .at').getClientRects()[0];
+function caretSpots() {
+  const p = $('#curp'), at = new Map();
+  p.querySelectorAll('[data-i]').forEach((el) => {
+    const r = el.getBoundingClientRect(), i = +el.dataset.i, line = lineOf(r.top + r.height / 2, p);
+    at.set(i, { pos: i, x: r.left, line }); at.set(i + 1, { pos: i + 1, x: r.right, line });
+  });
+  const c = caretRect(); // 지금 커서는 실제로 그려진 자리를 씀 (앞에 채워 넣을 글자가 보일 수 있음)
+  at.set(T.pos, { pos: T.pos, x: c.left, line: lineOf(c.top + c.height / 2, p) });
+  return [...at.values()];
+}
+function nearest(spots, x) { return spots.reduce((a, s) => (!a || Math.abs(s.x - x) < Math.abs(a.x - x) ? s : a), null); }
+function setPos(pos) {
+  const ime = $('#ime');
+  T.judgeAll = true;
+  ime.focus({ preventScroll: true }); ime.setSelectionRange(pos, pos);
+  drawCur(); snapToCurrent();
+}
+// 절 v로 커서를 옮김. where: 'start' | 'end' | { x, line } (line: 화면 줄 번호, 'last'는 마지막 줄)
+function moveTo(v, where) {
+  if (!T || v < 1 || v > T.st.v) return;
+  clearTimeout(autoTimer);
+  const ime = $('#ime');
+  ime.blur(); T.composing = false; // 조합 중이던 글자를 확정
+  if (v !== T.v) {
+    T.v = v; T.dirty = false;
+    ime.value = stripEmoji(draftOf(v));
+    ime.setSelectionRange(ime.value.length, ime.value.length);
+    drawType(false);
+  }
+  let pos = where === 'start' ? 0 : ime.value.length;
+  if (typeof where === 'object') {
+    const spots = caretSpots(), last = Math.max(0, ...spots.map((s) => s.line));
+    const line = where.line === 'last' ? last : Math.min(where.line, last);
+    const s = nearest(spots.filter((o) => o.line === line), where.x);
+    if (s) pos = s.pos;
+  }
+  setPos(pos);
+}
+// 방향키·Tab·백스페이스. 처리했으면 true
+let navAt = { key: '', t: 0 };
+function navKey(e) {
+  const ime = $('#ime'), pos = ime.selectionEnd, n = ime.value.length;
+  const comp = e.isComposing || T.composing;
+  if (e.key === 'Backspace') {
+    if (pos !== 0 || (comp && n)) return false;
+    if (!e.repeat) moveTo(T.v - 1, 'end'); // 길게 눌러 지우다가 앞 절까지 지우지 않게, 새로 눌렀을 때만 넘어감
+    return true;
+  }
+  if (e.key === 'Tab') { moveTo(T.v + (e.shiftKey ? -1 : 1), 'end'); return true; }
+  if (e.shiftKey) return false;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (comp) return false; // 조합 중에는 브라우저가 글자를 확정하고 옮김
+    T.goalX = null;
+    const left = e.key === 'ArrowLeft';
+    if (ime.selectionStart !== pos) setPos(left ? ime.selectionStart : pos);
+    else if (left) { if (pos > 0) setPos(pos - 1); else moveTo(T.v - 1, 'end'); }
+    else if (pos < n) setPos(pos + 1); else moveTo(T.v + 1, 'start');
+    return true;
+  }
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return false;
+  // 조합 중에 누르면 같은 키가 두 번 들어오는 브라우저가 있어 한 번만 처리
+  const now = Date.now();
+  if (!e.repeat && navAt.key === e.key && now - navAt.t < 40) return true;
+  navAt = { key: comp ? e.key : '', t: now };
+  const up = e.key === 'ArrowUp', r = caretRect();
+  const line = lineOf(r.top + r.height / 2, $('#curp'));
+  const x = T.goalX === null ? r.left : T.goalX;
+  const spots = caretSpots().filter((s) => (up ? s.line < line : s.line > line));
+  if (spots.length) moveTo(T.v, { x, line: up ? Math.max(...spots.map((s) => s.line)) : Math.min(...spots.map((s) => s.line)) });
+  else moveTo(T.v + (up ? -1 : 1), { x, line: up ? 'last' : 0 });
+  if (T) T.goalX = x; // 위아래로 이어서 옮길 때 가로 위치 유지
+  return true;
+}
 function drawType(instant) {
-  const { b, c, st, past } = T;
-  // 위쪽 고정 영역: 지금 쓸 절 하나만
-  const memOn = S.mem.some((m) => m.k === `${b}:${c}:${st.v}`);
+  const { b, c, st } = T;
+  // 위쪽 고정 영역: 지금 커서가 있는 절 하나만
+  const memOn = S.mem.some((m) => m.k === `${b}:${c}:${T.v}`);
   const guide = $('#tguide');
-  guide.innerHTML = `<div class="vrow"><span class="n">${st.v}</span><p>${esc(verseText(b, c, st.v))}</p>
+  guide.innerHTML = `<div class="vrow"><span class="n">${T.v}</span><p>${esc(verseText(b, c, T.v))}</p>
     <button class="star ${memOn ? 'on' : ''}" data-act="star" aria-pressed="${memOn}" aria-label="이 절을 암송 구절에 ${memOn ? '추가됨' : '추가'} (⌘D)">${icons.star(memOn)}</button></div>`;
   guide.scrollTop = 0;
-  // 스크롤 영역: 이번 회차에 내가 쓴 절(지난 날 쓴 것 포함) + 지금 쓰는 줄 + 앞으로 쓸 절(회색)
+  // 스크롤 영역: 이번 회차에 쓴 절(틀린 글자는 빨갛게, 덜 쓴 부분은 회색) + 지금 쓰는 줄 + 앞으로 쓸 절(회색)
   let html = '';
-  for (let v = 1; v < st.v; v++) {
-    const e = past[v];
-    html += `<div class="vrow past${e ? '' : ' missing'}"><span class="n">${v}</span><p>${esc(e ? e.t : verseText(b, c, v))}</p></div>`;
+  for (let v = 1; v <= nVerses(b, c); v++) {
+    const text = verseText(b, c, v);
+    const cls = v === T.v ? 'cur' : v < st.v ? 'past' : v === st.v ? 'past front' : 'next';
+    const body = v === T.v ? '' : v > st.v ? esc(text) : compareRender(draftOf(v), text, { caret: -1, judgeAll: v < st.v }).html;
+    html += `<div class="vrow ${cls}" data-v="${v}"${v === T.v ? ' id="cur"' : ''}><span class="n">${v}</span><p${v === T.v ? ' id="curp"' : ''}>${body}</p></div>`;
   }
-  html += `<div class="vrow cur" id="cur"><span class="n">${st.v}</span><p id="curp"></p></div>`;
-  for (let v = st.v + 1; v <= nVerses(b, c); v++) html += `<div class="vrow next"><span class="n">${v}</span><p>${esc(verseText(b, c, v))}</p></div>`;
   $('#tcol').innerHTML = html;
   const memoBtn = $('#memoBtn');
-  const hasMemo = !!S.memos[`${b}:${c}:${st.v}`];
+  const hasMemo = !!S.memos[`${b}:${c}:${T.v}`];
   memoBtn.innerHTML = icons.pen + (hasMemo ? '<span class="dot"></span>' : '');
   drawCur();
   requestAnimationFrame(() => snapToCurrent(instant ? 'auto' : 'smooth', true));
 }
 function drawCur() {
   if (!T) return;
-  const target = verseText(T.b, T.c, T.st.v);
   const ime = $('#ime');
-  const { html } = compareRender(ime ? ime.value : T.st.d, target, T.judgeAll);
-  $('#curp').innerHTML = html;
+  T.pos = ime.selectionEnd; T.from = ime.selectionStart;
+  $('#curp').innerHTML = compareRender(ime.value, verseText(T.b, T.c, T.v), { caret: T.pos, from: T.from, judgeAll: T.judgeAll }).html;
 }
 function snapToCurrent(behavior, force) {
   const sc = $('#tscroll'), cur = $('#cur');
@@ -496,8 +633,8 @@ function snapToCurrent(behavior, force) {
 }
 let autoTimer = null;
 function maybeAuto() {
-  if (!T || !S.settings.autoNext) return;
-  const target = verseText(T.b, T.c, T.st.v);
+  if (!T || !T.dirty || !S.settings.autoNext) return; // 고친 것 없이 커서만 옮겼을 때는 넘어가지 않음
+  const target = verseText(T.b, T.c, T.v);
   const d = $('#ime').value;
   if (norm(d) === norm(target) && d.length >= norm(target).length) {
     clearTimeout(autoTimer);
@@ -509,14 +646,16 @@ async function submitVerse() {
   clearTimeout(autoTimer);
   const ime = $('#ime');
   const draft = ime.value.replace(/\n/g, '');
-  const target = verseText(T.b, T.c, T.st.v);
-  if (!draft.trim()) return;
+  const target = verseText(T.b, T.c, T.v);
+  const fixing = T.v < T.st.v;
+  if (!draft.trim() && !fixing) return;
   if (S.settings.typo === 'strict' && norm(draft) !== norm(target)) {
     T.judgeAll = true; drawCur(); // 마지막 글자가 틀린 경우도 빨갛게 보여 줌
     const cur = $('#cur'); cur.classList.remove('shake'); void cur.offsetWidth; cur.classList.add('shake');
     toast('틀린 글자를 고쳐야 다음 절로 넘어가요');
     return;
   }
+  if (fixing) return moveTo(T.st.v, 'end'); // 지난 절을 고친 뒤에는 쓰던 절로 돌아감
   const { b, c, st } = T;
   const round = st.r + 1;
   const entry = { t: draft, at: Date.now() };
@@ -534,14 +673,14 @@ async function submitVerse() {
     save(true);
     return swap(`#/note/${b}/${c}/${round}/done`);
   }
-  st.v++; st.at = Date.now();
+  st.v++; st.at = Date.now(); T.v = st.v; T.dirty = false;
   save();
   drawType(false);
   focusIme();
 }
 function toggleMem() {
   if (!T) return;
-  const k = `${T.b}:${T.c}:${T.st.v}`;
+  const k = `${T.b}:${T.c}:${T.v}`;
   const i = S.mem.findIndex((m) => m.k === k);
   if (i >= 0) { S.mem.splice(i, 1); toast('암송 구절에서 뺐어요'); }
   else { S.mem.unshift({ k, at: Date.now(), st: 'learning', stage: 0, n: 0, last: null }); toast(`암송 구절에 추가했어요 · ${refName(k)}`); }
@@ -565,12 +704,12 @@ function openMemo() {
   if (!T) return;
   if (T.pop === 'memo') return closePop();
   closePop();
-  const k = `${T.b}:${T.c}:${T.st.v}`; const m = S.memos[k];
+  const k = `${T.b}:${T.c}:${T.v}`; const m = S.memos[k];
   T.pop = 'memo'; $('#memoBtn').classList.add('on');
   $('#popHost').innerHTML = `<div class="pop-scrim" data-act="close"></div>
   <section class="pop" role="dialog" aria-label="묵상 메모">
     <div style="display:flex;justify-content:space-between;align-items:center"><h2>${esc(refName(k))} 메모</h2><span class="hint">${m ? new Date(m.at).toLocaleDateString('ko-KR') : '메모 없음'}</span></div>
-    <p class="quote">${esc(verseText(T.b, T.c, T.st.v))}</p>
+    <p class="quote">${esc(verseText(T.b, T.c, T.v))}</p>
     <label><div class="lab">이 구절을 쓰며 든 생각</div><textarea id="memoTa" placeholder="자유롭게 적어 주세요">${esc(m ? m.t : '')}</textarea></label>
     <div class="foot"><span class="hint">Esc 닫기 · ⌘↩ 저장</span>
       <div style="display:flex;gap:8px">${m ? '<button class="btn danger" data-act="memoDel">삭제</button>' : ''}<button class="btn" data-act="close">취소</button><button class="btn primary" data-act="memoSave">저장</button></div></div>
@@ -609,7 +748,7 @@ function openAa() {
       <div class="range"><span style="font-family:var(--serif);font-size:14px">가</span><input type="range" min="22" max="44" step="1" value="${s.size}" id="sizeIn" aria-label="글자 크기"><span style="font-family:var(--serif);font-size:22px">가</span></div></div>
     <div><div class="lab">줄 간격</div>${seg('lh', [[1.4, '좁게'], [1.55, '보통'], [1.8, '넓게']])}</div>
     <div><div class="lab">오타 처리</div>${seg('typo', [['free', '자유 · 표시만'], ['strict', '엄격 · 고쳐야 진행']])}</div>
-    <div><div class="lab">단축키</div><div class="keys"><kbd>Return</kbd><span>다음 절</span><kbd>⌘ M</kbd><span>묵상 메모</span><kbd>⌘ D</kbd><span>암송 구절에 추가</span><kbd>Esc</kbd><span>잠시 멈추기</span></div></div>
+    <div><div class="lab">단축키</div><div class="keys"><kbd>Return</kbd><span>다음 절</span><kbd>↑ ↓</kbd><span>앞뒤 줄·절로 이동 (탭해도 돼요)</span><kbd>⌫</kbd><span>절 맨 앞에서 누르면 앞 절로</span><kbd>⌘ M</kbd><span>묵상 메모</span><kbd>⌘ D</kbd><span>암송 구절에 추가</span><kbd>Esc</kbd><span>잠시 멈추기</span></div></div>
   </section>`;
   const host = $('#popHost');
   host.onclick = (e) => {
@@ -636,17 +775,33 @@ async function renderNote(b, c, r, justDone) {
   const f = (d) => `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}`;
   const dateStr = dayKey(d1) === dayKey(d2) ? f(d1) : `${f(d1)} – ${d2.getMonth() + 1}. ${d2.getDate()}`;
   const nb = S.last;
+  // 방금 끝낸 장이고 다음 회차를 아직 시작하지 않았으면 마지막 절로 되돌아갈 수 있음
+  const st = S.ch[`${b}:${c}`], n = nVerses(b, c);
+  const canUndo = justDone && st && st.r === r && st.v === 1 && !st.d && es[n];
   app().innerHTML = `
   <div class="note">
     <header class="tbar"><button class="icon-btn back" data-act="back" aria-label="뒤로">${icons.back}</button><span></span></header>
     <div class="note-body">
       ${justDone ? `<div class="done-banner"><div><b>${esc(chName(b, c))}을 다 썼어요</b><div style="font-size:13px;color:#B8C3D6;margin-top:4px">${r > 1 ? r + '회차 필사' : '수고했어요'}</div></div>
-        <a class="btn gold" style="font-size:15px;min-height:46px" data-act="next" href="#/type/${nb.b}/${nb.c}">${esc(chName(nb.b, nb.c))} →</a></div>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${canUndo ? '<button class="btn" style="min-height:46px" data-act="undo">돌아가서 고치기</button>' : ''}
+        <a class="btn gold" style="font-size:15px;min-height:46px" data-act="next" href="#/type/${nb.b}/${nb.c}">${esc(chName(nb.b, nb.c))} →</a></div></div>` : ''}
       <div class="note-head"><h1>${esc(chName(b, c))}</h1><span>${dateStr}</span></div>
       ${vs.map((v) => `<p><sup>${v}</sup>${esc(es[v].t)}</p>`).join('') || '<p class="empty-note">저장된 필사가 없어요.</p>'}
     </div>
   </div>`;
-  cleanup = bindClicks(app(), { back: () => leaveWriting(), next: (d, el) => swap(el.getAttribute('href')) });
+  cleanup = bindClicks(app(), {
+    back: () => leaveWriting(), next: (d, el) => swap(el.getAttribute('href')),
+    undo: () => {
+      if (!canUndo) return;
+      // 마지막 절을 '쓰는 중'으로 되돌림. 다시 끝내면 그때 한 번만 세도록 절 수도 되돌림
+      st.r = r - 1; st.v = n; st.d = es[n].t;
+      const day = dayKey(new Date(es[n].at));
+      if (S.daily[day] > 1) S.daily[day]--; else delete S.daily[day];
+      S.total = Math.max(0, S.total - 1);
+      S.last = { b, c };
+      save(true); swap(`#/type/${b}/${c}`);
+    }
+  });
 }
 
 /* ================= 암송 ================= */
@@ -734,9 +889,9 @@ function renderPractice(k, stage) {
   const ime = $('#ime'); let judgeAll = false; let finished = false;
   blockEmoji(ime);
   const draw = () => {
-    if (stage === 1) { $('#curp').innerHTML = compareRender(ime.value, target, judgeAll).html; return; }
+    if (stage === 1) { $('#curp').innerHTML = compareRender(ime.value, target, { judgeAll }).html; return; }
     // 2·3단계: 남은 부분은 보여주지 않음
-    const r = compareRender(ime.value, target, judgeAll);
+    const r = compareRender(ime.value, target, { judgeAll, sync: false });
     $('#curp').innerHTML = r.html.replace(/<span class="rest">[\s\S]*<\/span>$/, '');
   };
   const finish = () => {

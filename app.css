@@ -140,7 +140,6 @@ a { color: var(--accent); text-decoration: none; }
 .vrow.past { opacity: .9; }
 .vrow.next { color: var(--guide); }
 .vrow.next .n { color: var(--guide); }
-.vrow.past.missing p { color: var(--guide); }
 /* 위쪽 고정 영역: 지금 쓸 한 절만. 스크롤되지 않음 */
 .tguide { flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 800px) minmax(0, 1fr); column-gap: 24px; padding: 40px 32px 28px; background: #fff; border-bottom: 1px solid var(--line-soft); max-height: 45vh; overflow-y: auto; }
 .tguide .vrow { grid-column: 2; position: relative; }
@@ -149,19 +148,25 @@ a { color: var(--accent); text-decoration: none; }
 /* 별은 글줄 폭을 차지하지 않게 오른쪽 여백에 둠 */
 .tguide .star { position: absolute; left: calc(100% + 8px); top: calc((var(--type-size) * var(--type-lh) - 40px) / 2); width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-3); display: grid; place-items: center; }
 .tguide .star.on { color: #C18A1E; }
-.cur p .ok { color: var(--ink); }
-.cur p .bad { color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
-.cur p .badsp { border-bottom: 2px solid var(--red); }
-.cur p .comp { color: var(--ink); background: #DCE5F4; border-bottom: 2px solid var(--accent); }
-.cur p .neu { color: var(--ink); }
-.cur p .skip { color: #C9C5BC; }
-.cur p .rest { color: var(--guide); }
+.tcol p .ok { color: var(--ink); }
+.tcol p .bad { color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
+.tcol p .badsp { border-bottom: 2px solid var(--red); }
+.tcol p .comp { color: var(--ink); background: #DCE5F4; border-bottom: 2px solid var(--accent); }
+.tcol p .neu { color: var(--ink); }
+.tcol p .skip { color: #C9C5BC; }
+/* 빠뜨린 글자: 본문 글자를 옅은 빨강으로 / 커서 자리에 채워 넣을 글자: 가이드처럼 회색 */
+.tcol p .miss { color: #DE9C96; text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
+.tcol p .hole { color: var(--guide); }
+.tcol p .sel { background: #CFDCF3; }
+.tcol p .rest { color: var(--guide); }
 /* 커서가 inline-block이면 단어 중간에서 줄이 나뉘므로, 폭이 0인 inline으로 그림 */
 .cur p .caret { padding-left: 2px; margin: 0 -1px; background: linear-gradient(var(--accent), var(--accent)) center / 2px 1.1em no-repeat; animation: blink 1.1s steps(1) infinite; }
 .cur.shake { animation: shake .3s; }
+.tcol p .at { background: linear-gradient(var(--accent), var(--accent)) left center / 2px 1.1em no-repeat; animation: blinkAt 1.1s steps(1) infinite; }
+@keyframes blinkAt { 50% { background-size: 0 0; } }
 @keyframes blink { 50% { opacity: 0; } }
 @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
-@media (prefers-reduced-motion: reduce) { .cur p .caret { animation: none; } .cur.shake { animation: none; } #toast { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .cur p .caret, .tcol p .at { animation: none; } .cur.shake { animation: none; } #toast { transition: none; } }
 .tfade { position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(to bottom, rgba(255,255,255,0), #fff 85%); pointer-events: none; z-index: 2; }
 #ime { position: fixed; left: 50%; top: 40%; width: 2px; height: 2px; opacity: 0; border: 0; padding: 0; resize: none; font-size: 16px; caret-color: transparent; color: transparent; background: transparent; z-index: -1; }
 .tap-hint { position: absolute; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 4; background: var(--ink); color: #fff; border: 0; border-radius: 999px; padding: 12px 20px; font-size: 14px; }
