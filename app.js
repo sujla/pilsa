@@ -7,11 +7,10 @@ const ABBR = ['창','출','레','민','신','수','삿','룻','삼상','삼하',
   '마','막','눅','요','행','롬','고전','고후','갈','엡','빌','골','살전','살후','딤전','딤후','딛','몬','히','약','벧전','벧후','요일','요이','요삼','유','계'];
 const OT_CH = 929, NT_CH = 260;
 const LOOSE = /[\s.,!?;:'"()\[\]「」『』·\-]/;
-const LOOSE_G = /[\s.,!?;:'"()\[\]「」『』·\-]/g;
 
 const DEFAULT_STATE = () => ({
   v: 1,
-  settings: { font: 'serif', size: 32, lh: 1.55, typo: 'free', strictSpace: false, autoNext: true },
+  settings: { font: 'serif', size: 32, lh: 1.55, autoNext: true },
   last: { b: 0, c: 1 },
   ch: {},        // "b:c" → { r: 완료한 회차 수, v: 현재 절, d: 쓰던 글자, at }
   daily: {},     // "YYYY-MM-DD" → 그날 쓴 절 수
@@ -75,7 +74,9 @@ const verseText = (b, c, v) => book(b).ch[c - 1][v - 1];
 const nVerses = (b, c) => book(b).ch[c - 1].length;
 const refName = (k) => { const [b, c, v] = k.split(':').map(Number); return `${book(b).n} ${c}:${v}`; };
 const chState = (b, c) => S.ch[`${b}:${c}`] || { r: 0, v: 1, d: '' };
-const norm = (s) => (S.settings.strictSpace ? s : s.replace(LOOSE_G, ''));
+// 띄어쓰기·문장부호까지 똑같아야 맞은 것으로 봄. 「」는 키보드로 치기 어려워 따옴표로 써도 됨
+const same = (d, t) => d === t || ((t === '「' || t === '」') && /["'“”‘’]/.test(d || ''));
+const matches = (draft, target) => draft.length === target.length && [...draft].every((ch, i) => same(ch, target[i]));
 const icons = {
   back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>',
   pen: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13 7l4 4"/></svg>',
@@ -359,68 +360,85 @@ function blockEmoji(el) {
   el.addEventListener('input', () => { if (EMOJI.test(el.value)) el.value = stripEmoji(el.value); });
 }
 // 앞으로 8글자가 몇 개나 맞는지 (d는 쓴 글, t는 본문)
-function ahead(d, i, end, t, j, strict) {
-  let n = 0, hit = 0;
-  while (n < 8 && i < end && j < t.length) {
-    if (!strict && LOOSE.test(d[i])) { i++; continue; }
-    if (!strict && LOOSE.test(t[j])) { j++; continue; }
-    if (d[i] === t[j]) hit++;
-    i++; j++; n++;
-  }
+function ahead(d, i, end, t, j) {
+  let hit = 0;
+  for (let n = 0; n < 8 && i + n < end && j + n < t.length; n++) if (same(d[i + n], t[j + n])) hit++;
   return hit;
 }
-// 글자를 빠뜨리거나 더 써서 뒤가 통째로 밀렸을 때 다시 맞물리는 자리를 찾음.
+// 글자를 빠뜨리거나 더 써서 뒤가 통째로 밀렸을 때 다시 맞물리는 자리를 찾음. (띄어쓰기·부호만 틀린 경우는 slipped에서 먼저 걸러짐)
 // 양수 k: 본문 k글자가 빠짐, 음수: 쓴 글자가 군더더기, 'back' k: 커서 앞에서 본문을 k글자 더 셈
-function resync(d, i, end, t, j, strict, atCaret, pending) {
-  const base = ahead(d, i, end, t, j, strict);
-  const left = Math.min(8, (strict ? d.slice(i, end) : d.slice(i, end).replace(LOOSE_G, '')).length);
+function resync(d, i, end, t, j, atCaret, pending) {
+  const base = ahead(d, i, end, t, j);
+  const left = Math.min(8, end - i);
   let best = { k: 0, back: 0 }, top = base;
-  const see = (hit, r) => { if (hit > top && (hit >= base + 2 || (atCaret && hit === left))) { top = hit; best = r; } };
+  const see = (di, tj, r) => {
+    if (di >= end || !same(d[di], t[tj])) return; // 다시 맞물리는 첫 글자는 꼭 맞아야 함
+    const hit = ahead(d, di, end, t, tj);
+    if (hit > top && (hit >= base + 2 || (atCaret && hit === left))) { top = hit; best = r; }
+  };
   const max = atCaret ? t.length - j : 12;
   for (let k = 1; k <= max; k++) {
-    if (!pending) see(ahead(d, i, end, t, j + k, strict), { k, back: 0 });
-    if (atCaret && k <= 3 && j - k >= 0) see(ahead(d, i, end, t, j - k, strict), { k: 0, back: k });
-    if (k <= 12) see(ahead(d, i + k, end, t, j, strict), { k: -k, back: 0 });
+    if (!pending) see(i, j + k, { k, back: 0 });
+    if (atCaret && k <= 3 && j - k >= 0) see(i, j - k, { k: 0, back: k });
+    if (k <= 12) see(i + k, j, { k: -k, back: 0 });
   }
   return best;
+}
+// 띄어쓰기·부호를 빠뜨리거나 더 써서 뒤가 밀렸는지. 이때는 자리를 다시 맞추지 않고 뒤를 모두 틀린 것으로 보여 줌
+function slipped(d, i, t, j) {
+  const base = ahead(d, i, d.length, t, j);
+  for (let k = 1; j + k < t.length && LOOSE.test(t[j + k - 1]); k++) if (ahead(d, i, d.length, t, j + k) > base) return true;
+  for (let k = 1; i + k < d.length && LOOSE.test(d[i + k - 1]); k++) if (ahead(d, i + k, d.length, t, j) > base) return true;
+  return false;
 }
 // 쓴 글을 본문과 비교해 그림. 커서 바로 앞 글자는 아직 쓰는 중으로 보고 오타로 표시하지 않음.
 // (iPad에서는 한글 조합 이벤트가 빠질 수 있어 조합 상태에 기대지 않음)
 // caret: 커서 위치(없으면 맨 끝, -1이면 커서 없음) / from: 선택 시작 / judgeAll: 쓰는 중인 글자까지 모두 판정
 // sync: false면 빠진 글자를 찾아 보여주지 않음 (가리고 쓰는 암송용)
 function compareRender(draft, target, { caret = draft.length, from = caret, judgeAll = false, sync = true } = {}) {
-  const strict = S.settings.strictSpace, n = draft.length;
+  const n = draft.length;
   const pend = judgeAll ? -1 : (caret < 0 ? n : caret) - 1;
-  let i = 0, j = 0, html = '', wrong = 0, mark = '', run = '', runCls = '';
+  let i = 0, j = 0, html = '', mark = '', run = '', runCls = '', slip = false;
   const flush = () => { if (run) html += `<span class="${runCls}">${run}</span>`; run = ''; };
+  const open = (cls, at) => {
+    const s = `<span class="${cls}${mark}${at >= from && at < caret ? ' sel' : ''}"${at === undefined ? '' : ` data-i="${at}"`}>`;
+    mark = ''; return s;
+  };
   const put = (cls, ch, at) => {
-    const c = ch === ' ' && cls === 'badsp' ? '&#160;' : esc(ch);
+    const c = esc(ch);
     if (caret < 0) { if (cls !== runCls) { flush(); runCls = cls; } run += c; return; } // 커서 없는 줄은 묶어서 가볍게
-    html += `<span class="${cls}${mark}${at >= from && at < caret ? ' sel' : ''}"${at === undefined ? '' : ` data-i="${at}"`}>${c}</span>`;
-    mark = '';
+    html += `${open(cls, at)}${c}</span>`;
+  };
+  // 틀린 글자. 본문 글자를 투명하게 깔아 자리를 지키고 그 위에 쓴 글자를 얹어, 폭이 달라도 뒤의 가이드가 움직이지 않음
+  const putBad = (dc, tc, at) => {
+    flush();
+    if (tc === undefined) { html += `${open('bad over', at)}${dc === ' ' ? '&#160;' : esc(dc)}</span>`; return; }
+    const cls = LOOSE.test(tc) && !LOOSE.test(dc) ? 'bad cell tight' : 'bad cell';
+    html += `${open(cls, at)}${esc(tc)}${dc === ' ' ? '' : `<i>${esc(dc)}</i>`}</span>`;
   };
   // 글 중간의 커서는 바로 뒤 글자의 왼쪽에 그림(at). 따로 요소를 넣으면 줄이 바뀌는 자리에서 윗줄 끝에 남음
   let marked = false;
   while (i < n) {
     if (i === caret && !marked) { mark = ' at'; marked = true; }
     const dc = draft[i], tc = target[j];
-    if (j < target.length && dc === tc) { put('ok', dc, i); i++; j++; continue; }
-    if (!strict) {
-      if (j < target.length && LOOSE.test(tc) && !LOOSE.test(dc)) { put('skip', tc); j++; continue; }
-      if (LOOSE.test(dc) && (j >= target.length || !LOOSE.test(tc))) { put('neu', dc, i); i++; continue; }
-      if (LOOSE.test(dc) && LOOSE.test(tc)) { put('neu', dc, i); i++; j++; continue; }
-    }
-    const r = sync ? resync(draft, i, i < caret ? caret : n, target, j, strict, i === caret, i === pend) : { k: 0, back: 0 };
+    // 밀렸다가 뒤에서 다시 제자리로 돌아오면(3글자 이상 이어서 맞으면) 거기서부터는 맞은 것으로 봄
+    if (slip && same(dc, tc)) { const m = Math.min(8, n - i); if (m >= 3 && ahead(draft, i, n, target, j) === m) slip = false; }
+    if (!slip && same(dc, tc)) { put('ok', dc, i); i++; j++; continue; }
+    if (!slip && tc !== undefined) slip = slipped(draft, i, target, j);
+    if (slip) { putBad(dc, tc, i); i++; j++; continue; }
+    const r = sync ? resync(draft, i, i < caret ? caret : n, target, j, i === caret, i === pend) : { k: 0, back: 0 };
     if (r.back) { j -= r.back; continue; }
-    if (r.k > 0) { if (i !== caret) wrong++; put(i === caret ? 'hole' : 'miss', target.slice(j, j + r.k)); j += r.k; continue; }
-    if (i === pend) put('comp', dc, i);
-    else { wrong++; put(dc === ' ' ? 'badsp' : 'bad', dc, i); }
+    if (r.k > 0) { put(i === caret ? 'hole' : 'miss', target.slice(j, j + r.k)); j += r.k; continue; }
+    // 띄어쓰기·부호 자리에 글자를 썼거나 그 반대면 조합이 끝나지 않았어도 틀린 것
+    const sure = tc === undefined || LOOSE.test(dc) || LOOSE.test(tc);
+    if (i === pend && !sure) put('comp', dc, i);
+    else putBad(dc, r.k < 0 ? undefined : tc, i);
     i++; if (r.k === 0) j++;
   }
   flush();
   if (caret === n) html += '<span class="caret"></span>';
   if (j < target.length) html += `<span class="rest">${esc(target.slice(j))}</span>`;
-  return { html, wrong };
+  return { html };
 }
 // 필사 화면 상태. st.v는 앞으로 써 나갈 절, T.v는 지금 커서가 있는 절(지난 절을 고칠 때는 st.v보다 작음)
 let T = null;
@@ -636,9 +654,9 @@ function maybeAuto() {
   if (!T || !T.dirty || !S.settings.autoNext) return; // 고친 것 없이 커서만 옮겼을 때는 넘어가지 않음
   const target = verseText(T.b, T.c, T.v);
   const d = $('#ime').value;
-  if (norm(d) === norm(target) && d.length >= norm(target).length) {
+  if (matches(d, target)) {
     clearTimeout(autoTimer);
-    autoTimer = setTimeout(() => { if (T && norm($('#ime').value) === norm(target)) submitVerse(); }, T.composing ? 350 : 120);
+    autoTimer = setTimeout(() => { if (T && matches($('#ime').value, target)) submitVerse(); }, T.composing ? 350 : 120);
   }
 }
 async function submitVerse() {
@@ -649,7 +667,7 @@ async function submitVerse() {
   const target = verseText(T.b, T.c, T.v);
   const fixing = T.v < T.st.v;
   if (!draft.trim() && !fixing) return;
-  if (S.settings.typo === 'strict' && norm(draft) !== norm(target)) {
+  if (!matches(draft, target)) {
     T.judgeAll = true; drawCur(); // 마지막 글자가 틀린 경우도 빨갛게 보여 줌
     const cur = $('#cur'); cur.classList.remove('shake'); void cur.offsetWidth; cur.classList.add('shake');
     toast('틀린 글자를 고쳐야 다음 절로 넘어가요');
@@ -747,7 +765,6 @@ function openAa() {
     <div><div class="lab" style="display:flex;justify-content:space-between"><span>글자 크기</span><span style="color:var(--ink)" id="sizeVal">${s.size}pt</span></div>
       <div class="range"><span style="font-family:var(--serif);font-size:14px">가</span><input type="range" min="22" max="44" step="1" value="${s.size}" id="sizeIn" aria-label="글자 크기"><span style="font-family:var(--serif);font-size:22px">가</span></div></div>
     <div><div class="lab">줄 간격</div>${seg('lh', [[1.4, '좁게'], [1.55, '보통'], [1.8, '넓게']])}</div>
-    <div><div class="lab">오타 처리</div>${seg('typo', [['free', '자유 · 표시만'], ['strict', '엄격 · 고쳐야 진행']])}</div>
     <div><div class="lab">단축키</div><div class="keys"><kbd>Return</kbd><span>다음 절</span><kbd>↑ ↓</kbd><span>앞뒤 줄·절로 이동 (탭해도 돼요)</span><kbd>⌫</kbd><span>절 맨 앞에서 누르면 앞 절로</span><kbd>⌘ M</kbd><span>묵상 메모</span><kbd>⌘ D</kbd><span>암송 구절에 추가</span><kbd>Esc</kbd><span>잠시 멈추기</span></div></div>
   </section>`;
   const host = $('#popHost');
@@ -896,7 +913,7 @@ function renderPractice(k, stage) {
   };
   const finish = () => {
     if (finished) return;
-    const ok = norm(ime.value) === norm(target);
+    const ok = matches(ime.value, target);
     if (!ok) { judgeAll = true; draw(); const cur = $('#cur'); cur.classList.remove('shake'); void cur.offsetWidth; cur.classList.add('shake'); toast('조금 달라요. 다시 확인해 보세요'); return; }
     finished = true; ime.blur();
     m.n++; m.last = Date.now(); m.stage = Math.max(m.stage, stage);
@@ -940,8 +957,6 @@ async function renderSettings() {
         <h2>필사</h2>
         <div class="group">
           <div class="row"><span>번역본</span><span class="val">개역한글</span></div>
-          <div class="row"><span>오타 처리</span>${seg('typo', [['free', '자유 · 표시만'], ['strict', '엄격 · 고쳐야 진행']])}</div>
-          ${sw('strictSpace', '띄어쓰기·문장부호도 비교')}
           ${sw('autoNext', '절을 다 쓰면 자동으로 다음 절')}
         </div>
         <h2>화면</h2>

@@ -150,10 +150,13 @@ a { color: var(--accent); text-decoration: none; }
 .tguide .star.on { color: #C18A1E; }
 .tcol p .ok { color: var(--ink); }
 .tcol p .bad { color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
-.tcol p .badsp { border-bottom: 2px solid var(--red); }
+/* 틀린 자리: 본문 글자(투명)가 자리를 지키고, 쓴 글자(i)를 그 위에 얹음 */
+.tcol p .cell, .tcol p .over { background: #F9D9D5; }
+.tcol p .cell { position: relative; color: transparent; text-decoration: none; }
+.tcol p .cell i { position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-style: normal; line-height: normal; white-space: nowrap; color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
+/* 띄어쓰기 자리에 쓴 글자는 좁은 칸에 작게 끼움 */
+.tcol p .cell.tight i { top: 50%; transform: translate(-50%, -50%); font-size: .6em; font-weight: 700; z-index: 1; }
 .tcol p .comp { color: var(--ink); background: #DCE5F4; border-bottom: 2px solid var(--accent); }
-.tcol p .neu { color: var(--ink); }
-.tcol p .skip { color: #C9C5BC; }
 /* 빠뜨린 글자: 본문 글자를 옅은 빨강으로 / 커서 자리에 채워 넣을 글자: 가이드처럼 회색 */
 .tcol p .miss { color: #DE9C96; text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
 .tcol p .hole { color: var(--guide); }
