@@ -119,11 +119,26 @@ const app = () => $('#app');
 function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 window.addEventListener('hashchange', render);
 let cleanup = null;
+// 필사·노트 화면끼리는 방문 기록을 쌓지 않고 바꿔치기함. 그래서 진입했던 화면이 항상 기록의 바로 한 칸 앞에 있음
+const isWriting = (r) => r === 'type' || r === 'note';
+let entered = false; // 이번 실행에서 다른 화면을 거쳐 필사로 들어왔는지
+function swap(hash) { location.replace(hash); }
+function leaveWriting() {
+  if (entered) return history.back();
+  // 필사 화면에서 새로고침했거나 주소로 바로 연 경우
+  swap(sessionStorage.getItem('pilsa-from') || '#/home');
+}
 function render() {
   if (cleanup) { cleanup(); cleanup = null; }
   const parts = (location.hash || '#/home').slice(2).split('/');
   const [r, a, b2, c2] = parts;
   window.scrollTo(0, 0);
+  if (!isWriting(r)) {
+    // 책 번호 없는 '#/books'는 마지막 필사 위치에 따라 내용이 바뀌므로, 지금 보는 책을 주소에 남김
+    if (r === 'books' && a === undefined) history.replaceState(null, '', `#/books/${S.last.b}`);
+    entered = true;
+    sessionStorage.setItem('pilsa-from', location.hash || '#/home');
+  }
   if (r === 'books') return renderBooks(a !== undefined ? +a : S.last.b);
   if (r === 'type') return renderType(+a, +b2);
   if (r === 'note') return renderNote(+a, +b2, +c2, parts[4] === 'done');
@@ -234,10 +249,10 @@ function drawCal() {
     body = `<div class="cal-grid">${cells}</div>`;
   } else {
     const list = []; let sum = 0, cnt = 0;
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now); d.setDate(d.getDate() - i);
+    for (let i = 0; i < 7; i++) { // 이번 주 일요일 ~ 토요일
+      const d = new Date(now); d.setDate(d.getDate() - now.getDay() + i);
       const k = dayKey(d); const n = S.daily[k] || 0; sum += n; if (n) cnt++;
-      list.push({ d, n, isToday: i === 0 });
+      list.push({ d, n, isToday: k === today });
     }
     const s = streak();
     const msg = S.daily[today] ? `오늘 ${S.daily[today]}절 썼어요.` : s ? `오늘 한 절만 써도 연속 ${s + 1}일이 돼요.` : '오늘 한 절부터 시작해 볼까요?';
@@ -381,7 +396,7 @@ async function renderType(b, c) {
   <div class="type">
     <header class="tbar">
       <h1>${esc(chName(b, c))}</h1>
-      <a href="#/books/${b}" class="icon-btn back" aria-label="목차로">${icons.back}</a>
+      <button class="icon-btn back" data-act="back" aria-label="뒤로">${icons.back}</button>
       <div class="r">
         <button class="icon-btn" id="memoBtn" data-act="memo" aria-label="묵상 메모 (⌘M)">${icons.pen}</button>
         <button class="icon-btn aa" id="aaBtn" data-act="aa" aria-label="글꼴과 보기 설정">Aa</button>
@@ -435,7 +450,7 @@ async function renderType(b, c) {
   $('#tscroll').addEventListener('click', tap);
   $('#tguide').addEventListener('click', tap);
   const unbind = bindClicks(app(), {
-    memo: () => openMemo(), aa: () => openAa(), star: () => toggleMem(), focus: () => focusIme()
+    back: () => leaveWriting(), memo: () => openMemo(), aa: () => openAa(), star: () => toggleMem(), focus: () => focusIme()
   });
   focusIme();
   setTimeout(() => { const h = $('#tapHint'); if (T && h && document.activeElement !== ime) h.hidden = false; }, 400);
@@ -517,7 +532,7 @@ async function submitVerse() {
     const nc = c < book(b).ch.length ? [b, c + 1] : b < 65 ? [b + 1, 1] : [b, c];
     S.last = { b: nc[0], c: nc[1] };
     save(true);
-    return go(`#/note/${b}/${c}/${round}/done`);
+    return swap(`#/note/${b}/${c}/${round}/done`);
   }
   st.v++; st.at = Date.now();
   save();
@@ -623,14 +638,15 @@ async function renderNote(b, c, r, justDone) {
   const nb = S.last;
   app().innerHTML = `
   <div class="note">
-    <header class="tbar"><a href="#/books/${b}" class="icon-btn back" aria-label="목차로">${icons.back}</a><span></span></header>
+    <header class="tbar"><button class="icon-btn back" data-act="back" aria-label="뒤로">${icons.back}</button><span></span></header>
     <div class="note-body">
       ${justDone ? `<div class="done-banner"><div><b>${esc(chName(b, c))}을 다 썼어요</b><div style="font-size:13px;color:#B8C3D6;margin-top:4px">${r > 1 ? r + '회차 필사' : '수고했어요'}</div></div>
-        <a class="btn gold" style="font-size:15px;min-height:46px" href="#/type/${nb.b}/${nb.c}">${esc(chName(nb.b, nb.c))} →</a></div>` : ''}
+        <a class="btn gold" style="font-size:15px;min-height:46px" data-act="next" href="#/type/${nb.b}/${nb.c}">${esc(chName(nb.b, nb.c))} →</a></div>` : ''}
       <div class="note-head"><h1>${esc(chName(b, c))}</h1><span>${dateStr}</span></div>
       ${vs.map((v) => `<p><sup>${v}</sup>${esc(es[v].t)}</p>`).join('') || '<p class="empty-note">저장된 필사가 없어요.</p>'}
     </div>
   </div>`;
+  cleanup = bindClicks(app(), { back: () => leaveWriting(), next: (d, el) => swap(el.getAttribute('href')) });
 }
 
 /* ================= 암송 ================= */
