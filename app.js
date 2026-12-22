@@ -450,13 +450,14 @@ function drawType(instant) {
   guide.innerHTML = `<div class="vrow"><span class="n">${st.v}</span><p>${esc(verseText(b, c, st.v))}</p>
     <button class="star ${memOn ? 'on' : ''}" data-act="star" aria-pressed="${memOn}" aria-label="이 절을 암송 구절에 ${memOn ? '추가됨' : '추가'} (⌘D)">${icons.star(memOn)}</button></div>`;
   guide.scrollTop = 0;
-  // 스크롤 영역: 이번 회차에 내가 쓴 절(지난 날 쓴 것 포함) + 지금 쓰는 줄
+  // 스크롤 영역: 이번 회차에 내가 쓴 절(지난 날 쓴 것 포함) + 지금 쓰는 줄 + 앞으로 쓸 절(회색)
   let html = '';
   for (let v = 1; v < st.v; v++) {
     const e = past[v];
     html += `<div class="vrow past${e ? '' : ' missing'}"><span class="n">${v}</span><p>${esc(e ? e.t : verseText(b, c, v))}</p></div>`;
   }
   html += `<div class="vrow cur" id="cur"><span class="n">${st.v}</span><p id="curp"></p></div>`;
+  for (let v = st.v + 1; v <= nVerses(b, c); v++) html += `<div class="vrow next"><span class="n">${v}</span><p>${esc(verseText(b, c, v))}</p></div>`;
   $('#tcol').innerHTML = html;
   const memoBtn = $('#memoBtn');
   const hasMemo = !!S.memos[`${b}:${c}:${st.v}`];
@@ -474,8 +475,8 @@ function drawCur() {
 function snapToCurrent(behavior, force) {
   const sc = $('#tscroll'), cur = $('#cur');
   if (!sc || !cur) return;
-  // 지금 쓰는 줄을 스크롤 영역 위쪽 30% 지점에 두고, 그 위로 내가 쓴 지난 절이 보이게 함
-  const top = Math.max(0, cur.offsetTop - Math.round(sc.clientHeight * 0.3));
+  // 지금 쓰는 줄을 위쪽 고정 구절 바로 밑에 둠 (24px은 .tcol의 위 여백·절 간격과 같음). 지난 절은 위로 스크롤하면 보임
+  const top = Math.max(0, cur.offsetTop - 24);
   if (force || Math.abs(sc.scrollTop - top) > 6) sc.scrollTo({ top, behavior: behavior || 'smooth' });
 }
 let autoTimer = null;

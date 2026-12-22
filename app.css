@@ -132,7 +132,7 @@ a { color: var(--accent); text-decoration: none; }
 .tbar .r { display: flex; gap: 4px; }
 .tbar .aa { font-family: var(--serif); font-size: 18px; font-weight: 700; }
 .tscroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 800px) minmax(0, 1fr); column-gap: 24px; padding: 0 32px; }
-.tcol { grid-column: 2; display: flex; flex-direction: column; gap: 24px; padding: 24px 0 75vh; }
+.tcol { grid-column: 2; display: flex; flex-direction: column; gap: 24px; padding: 24px 0 90vh; }
 .vrow { display: flex; align-items: flex-start; gap: 16px; }
 .vrow .n { flex-shrink: 0; min-width: 22px; font-size: 19px; font-weight: 700; line-height: calc(var(--type-size) * var(--type-lh)); color: var(--ink); text-align: right; }
 .vrow p { margin: 0; flex: 1; min-width: 0; font-family: var(--type-font); font-size: var(--type-size); line-height: var(--type-lh); word-break: keep-all; overflow-wrap: anywhere; }
