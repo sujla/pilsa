@@ -334,21 +334,33 @@ function searchGo(q) {
 }
 
 /* ================= 필사 화면 ================= */
-function compareRender(draft, target, composing) {
+// 이모지는 필사·암송 입력에 들어오지 못하게 함 (메모 입력창은 그대로 허용)
+const EMOJI = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u{E0020}-\u{E007F}\u200D\u20E3\uFE0F]/u;
+const EMOJI_G = new RegExp(EMOJI.source, 'gu');
+const stripEmoji = (s) => s.replace(EMOJI_G, '');
+function blockEmoji(el) {
+  el.addEventListener('beforeinput', (e) => { if (e.data && EMOJI.test(e.data)) e.preventDefault(); });
+  // beforeinput으로 막지 못한 경우(붙여넣기 등)에는 들어온 뒤에 지움
+  el.addEventListener('input', () => { if (EMOJI.test(el.value)) el.value = stripEmoji(el.value); });
+}
+// 마지막 글자는 아직 쓰는 중으로 보고 오타로 표시하지 않음. 다음 글자로 넘어가면 판정.
+// (iPad에서는 한글 조합 이벤트가 빠질 수 있어 조합 상태에 기대지 않음)
+// judgeAll: Return을 눌렀는데 틀린 곳이 있을 때처럼, 마지막 글자까지 모두 판정
+function compareRender(draft, target, judgeAll) {
   const strict = S.settings.strictSpace;
   let i = 0, j = 0, html = '', wrong = 0;
   while (i < draft.length) {
     const dc = draft[i], tc = target[j];
-    const isComp = composing && i === draft.length - 1;
+    const isLast = !judgeAll && i === draft.length - 1;
     if (j < target.length && dc === tc) { html += `<span class="ok">${esc(dc)}</span>`; i++; j++; continue; }
-    if (isComp) { html += `<span class="comp">${esc(dc)}</span>`; i++; j++; continue; }
     if (!strict) {
       if (j < target.length && LOOSE.test(tc) && !LOOSE.test(dc)) { html += `<span class="skip">${esc(tc)}</span>`; j++; continue; }
       if (LOOSE.test(dc) && (j >= target.length || !LOOSE.test(tc))) { html += `<span class="neu">${esc(dc)}</span>`; i++; continue; }
       if (LOOSE.test(dc) && LOOSE.test(tc)) { html += `<span class="neu">${esc(dc)}</span>`; i++; j++; continue; }
     }
+    if (isLast) { html += `<span class="comp">${esc(dc)}</span>`; i++; j++; continue; }
     wrong++;
-    html += dc === ' ' ? '<span class="badsp"> </span>' : `<span class="bad">${esc(dc)}</span>`;
+    html += dc === ' ' ? '<span class="badsp">&#160;</span>' : `<span class="bad">${esc(dc)}</span>`;
     i++; j++;
   }
   html += '<span class="caret"></span>';
@@ -363,7 +375,7 @@ async function renderType(b, c) {
   if (st.v > nVerses(b, c)) st.v = nVerses(b, c);
   S.last = { b, c }; save();
   const past = await entriesFor(b, c, st.r + 1);
-  T = { b, c, key, st, past, composing: false, pop: null };
+  T = { b, c, key, st, past, composing: false, judgeAll: false, pop: null };
   applyTypeVars();
   app().innerHTML = `
   <div class="type">
@@ -383,10 +395,11 @@ async function renderType(b, c) {
     <div id="popHost"></div>
   </div>`;
   const ime = $('#ime');
-  ime.value = st.d || ''; // 쓰던 글자를 먼저 넣고 그려야 화면에 바로 보임
+  blockEmoji(ime);
+  ime.value = stripEmoji(st.d || ''); // 쓰던 글자를 먼저 넣고 그려야 화면에 바로 보임
   drawType(true);
   const onInput = () => {
-    let val = ime.value;
+    let val = ime.value; T.judgeAll = false;
     if (val.includes('\n')) { val = val.replace(/\n/g, ''); ime.value = val; T.st.d = val; save(); return submitVerse(); }
     T.st.d = val; S.started = S.started || Date.now(); save();
     drawCur(); snapToCurrent();
@@ -455,7 +468,7 @@ function drawCur() {
   if (!T) return;
   const target = verseText(T.b, T.c, T.st.v);
   const ime = $('#ime');
-  const { html } = compareRender(ime ? ime.value : T.st.d, target, T.composing);
+  const { html } = compareRender(ime ? ime.value : T.st.d, target, T.judgeAll);
   $('#curp').innerHTML = html;
 }
 function snapToCurrent(behavior, force) {
@@ -483,6 +496,7 @@ async function submitVerse() {
   const target = verseText(T.b, T.c, T.st.v);
   if (!draft.trim()) return;
   if (S.settings.typo === 'strict' && norm(draft) !== norm(target)) {
+    T.judgeAll = true; drawCur(); // 마지막 글자가 틀린 경우도 빨갛게 보여 줌
     const cur = $('#cur'); cur.classList.remove('shake'); void cur.offsetWidth; cur.classList.add('shake');
     toast('틀린 글자를 고쳐야 다음 절로 넘어가요');
     return;
@@ -496,7 +510,7 @@ async function submitVerse() {
   S.daily[today] = (S.daily[today] || 0) + 1;
   S.total++;
   // 입력창 비우기 (조합 상태 끊기)
-  ime.blur(); ime.value = ''; T.composing = false; st.d = '';
+  ime.blur(); ime.value = ''; T.composing = false; T.judgeAll = false; st.d = '';
   if (st.v >= nVerses(b, c)) {
     st.r = round; st.v = 1; st.at = Date.now();
     const nc = c < book(b).ch.length ? [b, c + 1] : b < 65 ? [b + 1, 1] : [b, c];
@@ -700,17 +714,18 @@ function renderPractice(k, stage) {
     <button class="tap-hint" id="tapHint" data-act="focus" hidden>화면을 탭하면 쓸 수 있어요</button>
     <textarea id="ime" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="암송 입력"></textarea>
   </div>`;
-  const ime = $('#ime'); let composing = false; let finished = false;
+  const ime = $('#ime'); let judgeAll = false; let finished = false;
+  blockEmoji(ime);
   const draw = () => {
-    if (stage === 1) { $('#curp').innerHTML = compareRender(ime.value, target, composing).html; return; }
+    if (stage === 1) { $('#curp').innerHTML = compareRender(ime.value, target, judgeAll).html; return; }
     // 2·3단계: 남은 부분은 보여주지 않음
-    const r = compareRender(ime.value, target, composing);
+    const r = compareRender(ime.value, target, judgeAll);
     $('#curp').innerHTML = r.html.replace(/<span class="rest">[\s\S]*<\/span>$/, '');
   };
   const finish = () => {
     if (finished) return;
     const ok = norm(ime.value) === norm(target);
-    if (!ok) { const cur = $('#cur'); cur.classList.remove('shake'); void cur.offsetWidth; cur.classList.add('shake'); toast('조금 달라요. 다시 확인해 보세요'); return; }
+    if (!ok) { judgeAll = true; draw(); const cur = $('#cur'); cur.classList.remove('shake'); void cur.offsetWidth; cur.classList.add('shake'); toast('조금 달라요. 다시 확인해 보세요'); return; }
     finished = true; ime.blur();
     m.n++; m.last = Date.now(); m.stage = Math.max(m.stage, stage);
     if (stage === 3) m.st = 'done';
@@ -719,9 +734,9 @@ function renderPractice(k, stage) {
     $('#res').innerHTML = `<div class="result"><span>${stage === 3 ? '외웠어요! 암송 목록에서 \'외움\'으로 바뀌었어요.' : `${stage}단계 통과! 다음 단계로 가 볼까요?`}</span>
       ${stage < 3 ? `<a class="btn primary" href="#/mem/practice/${k}/${stage + 1}">${stage + 1}단계 →</a>` : `<a class="btn primary" href="#/mem/${k}">목록으로</a>`}</div>`;
   };
-  ime.addEventListener('compositionstart', () => { composing = true; });
-  ime.addEventListener('compositionend', () => { composing = false; setTimeout(draw, 0); });
+  ime.addEventListener('compositionend', () => setTimeout(draw, 0));
   ime.addEventListener('input', () => {
+    judgeAll = false;
     if (ime.value.includes('\n')) { ime.value = ime.value.replace(/\n/g, ''); draw(); return finish(); }
     draw();
   });

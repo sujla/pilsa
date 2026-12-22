@@ -141,21 +141,23 @@ a { color: var(--accent); text-decoration: none; }
 .vrow.next { color: var(--guide); }
 .vrow.next .n { color: var(--guide); }
 .vrow.past.missing p { color: var(--guide); }
-/* 위쪽 고정 영역: 지금 쓸 한 절만 진하게. 스크롤되지 않음 */
+/* 위쪽 고정 영역: 지금 쓸 한 절만. 스크롤되지 않음 */
 .tguide { flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 800px) minmax(0, 1fr); column-gap: 24px; padding: 40px 32px 28px; background: #fff; border-bottom: 1px solid var(--line-soft); max-height: 45vh; overflow-y: auto; }
-.tguide .vrow { grid-column: 2; }
-.tguide .vrow p { font-size: calc(var(--type-size) * 0.94); font-weight: 500; line-height: 1.45; }
-.tguide .vrow .n { line-height: calc(var(--type-size) * 0.94 * 1.45); }
-.tguide .star { flex-shrink: 0; margin-top: 3px; width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-3); display: grid; place-items: center; }
+.tguide .vrow { grid-column: 2; position: relative; }
+/* 가이드와 쓰는 줄은 글자 크기·굵기·폭이 같아야 같은 자리에서 줄이 바뀜 */
+.tguide, .tscroll { scrollbar-gutter: stable; }
+/* 별은 글줄 폭을 차지하지 않게 오른쪽 여백에 둠 */
+.tguide .star { position: absolute; left: calc(100% + 8px); top: calc((var(--type-size) * var(--type-lh) - 40px) / 2); width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-3); display: grid; place-items: center; }
 .tguide .star.on { color: #C18A1E; }
 .cur p .ok { color: var(--ink); }
 .cur p .bad { color: var(--red); text-decoration: underline wavy var(--red); text-underline-offset: 6px; }
-.cur p .badsp { display: inline-block; min-width: .35em; border-bottom: 2px solid var(--red); }
+.cur p .badsp { border-bottom: 2px solid var(--red); }
 .cur p .comp { color: var(--ink); background: #DCE5F4; border-bottom: 2px solid var(--accent); }
 .cur p .neu { color: var(--ink); }
 .cur p .skip { color: #C9C5BC; }
 .cur p .rest { color: var(--guide); }
-.cur p .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--accent); vertical-align: -0.18em; margin: 0 1px; animation: blink 1.1s steps(1) infinite; }
+/* 커서가 inline-block이면 단어 중간에서 줄이 나뉘므로, 폭이 0인 inline으로 그림 */
+.cur p .caret { padding-left: 2px; margin: 0 -1px; background: linear-gradient(var(--accent), var(--accent)) center / 2px 1.1em no-repeat; animation: blink 1.1s steps(1) infinite; }
 .cur.shake { animation: shake .3s; }
 @keyframes blink { 50% { opacity: 0; } }
 @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
@@ -250,6 +252,9 @@ kbd { font-family: var(--sans); font-size: 12px; padding: 2px 6px; border-radius
   .set-grid { grid-template-columns: 1fr; }
   .tscroll { grid-template-columns: 0 minmax(0, 1fr) 0; padding: 0 28px; column-gap: 0; }
   .tguide { grid-template-columns: 0 minmax(0, 1fr) 0; padding: 32px 28px 24px; column-gap: 0; }
+  /* 옆 여백이 좁아서 별 자리를 가이드와 쓰는 줄 양쪽에 똑같이 비워 둠 */
+  .tguide .vrow, .tcol .vrow { padding-right: 48px; }
+  .tguide .star { left: auto; right: 0; }
 }
 @media (max-width: 700px) {
   .home-grid { grid-template-columns: 1fr; }
